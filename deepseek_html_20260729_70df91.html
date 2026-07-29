@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>私人AI助手 - 多模型支持</title>
+    <style>
+        :root {
+            --bg-primary: #ffffff;
+            --bg-secondary: #f7f7f8;
+            --bg-chat: #ffffff;
+            --text-primary: #1a1a1a;
+            --text-secondary: #6e6e80;
+            --border-color: #e5e5e5;
+            --accent-color: #4f46e5;
+            --accent-hover: #4338ca;
+            --user-bubble: #4f46e5;
+            --ai-bubble: #f7f7f8;
+            --user-text: #ffffff;
+            --ai-text: #1a1a1a;
+            --shadow: 0 2px 12px rgba(0,0,0,0.08);
+            --transition: all 0.3s ease;
+        }
+        [data-theme="dark"] {
+            --bg-primary: #1a1a2e;
+            --bg-secondary: #16213e;
+            --bg-chat: #1a1a2e;
+            --text-primary: #e0e0e0;
+            --text-secondary: #a0a0b0;
+            --border-color: #2a2a4a;
+            --accent-color: #6c63ff;
+            --accent-hover: #7c73ff;
+            --user-bubble: #6c63ff;
+            --ai-bubble: #2a2a4a;
+            --user-text: #ffffff;
+            --ai-text: #e0e0e0;
+            --shadow: 0 2px 12px rgba(0,0,0,0.3);
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg-primary); color: var(--text-primary);
+            height: 100vh; overflow: hidden; transition: var(--transition);
+        }
+        .app-container { display: flex; height: 100vh; max-width: 1920px; margin: 0 auto; }
+        .sidebar {
+            width: 280px; background: var(--bg-secondary); border-right: 1px solid var(--border-color);
+            display: flex; flex-direction: column; transition: all 0.3s ease; z-index: 10;
+        }
+        .sidebar.collapsed { width: 0; min-width: 0; border: none; }
+        .sidebar-header { padding: 16px; border-bottom: 1px solid var(--border-color); }
+        .new-chat-btn {
+            width: 100%; padding: 12px; background: var(--accent-color); color: white;
+            border: none; border-radius: 8px; cursor: pointer; font-size: 14px;
+            transition: var(--transition); display: flex; align-items: center; justify-content: center; gap: 8px;
+        }
+        .new-chat-btn:hover { background: var(--accent-hover); transform: translateY(-1px); }
+        .chat-list { flex: 1; overflow-y: auto; padding: 8px; }
+        .chat-item {
+            padding: 12px; margin-bottom: 4px; border-radius: 8px; cursor: pointer;
+            transition: var(--transition); display: flex; align-items: center;
+            justify-content: space-between; font-size: 14px; color: var(--text-secondary);
+        }
+        .chat-item:hover { background: rgba(0,0,0,0.05); }
+        .chat-item.active { background: var(--accent-color); color: white; }
+        .chat-item-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .chat-item-actions { display: flex; gap: 4px; opacity: 0; transition: opacity 0.2s; }
+        .chat-item:hover .chat-item-actions { opacity: 1; }
+        .action-btn {
+            background: none; border: none; cursor: pointer; padding: 4px; border-radius: 4px;
+            color: inherit; opacity: 0.7; transition: opacity 0.2s;
+        }
+        .action-btn:hover { opacity: 1; background: rgba(0,0,0,0.1); }
+        .sidebar-footer { padding: 16px; border-top: 1px solid var(--border-color); }
+        .settings-btn {
+            width: 100%; padding: 10px; background: transparent; border: 1px solid var(--border-color);
+            border-radius: 8px; cursor: pointer; color: var(--text-primary); transition: var(--transition);
+        }
+        .settings-btn:hover { background: rgba(0,0,0,0.05); }
+        .main-chat { flex: 1; display: flex; flex-direction: column; background: var(--bg-chat); }
+        .chat-header {
+            padding: 16px 24px; border-bottom: 1px solid var(--border-color);
+            display: flex; align-items: center; justify-content: space-between;
+        }
+        .toggle-sidebar { background: none; border: none; cursor: pointer; font-size: 20px; color: var(--text-primary); }
+        .header-actions { display: flex; gap: 12px; align-items: center; }
+        .model-selector {
+            display: flex; align-items: center; gap: 8px; padding: 4px 8px;
+            background: var(--bg-secondary); border-radius: 8px; border: 1px solid var(--border-color);
+        }
+        .model-selector select {
+            background: transparent; border: none; color: var(--text-primary);
+            font-size: 13px; padding: 4px; outline: none;
+        }
+        .messages-container {
+            flex: 1; overflow-y: auto; padding: 24px;
+            display: flex; flex-direction: column; gap: 16px;
+        }
+        .message { display: flex; gap: 12px; max-width: 800px; width: 100%; margin: 0 auto; animation: slideIn 0.3s ease; }
+        @keyframes slideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .message.user { flex-direction: row-reverse; }
+        .message-avatar {
+            width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center;
+            justify-content: center; font-size: 20px; flex-shrink: 0; overflow: hidden;
+            background: var(--bg-secondary); border: 2px solid var(--border-color);
+        }
+        .message-avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .message.user .message-avatar { background: var(--accent-color); border-color: var(--accent-color); }
+        .message-content {
+            padding: 12px 16px; border-radius: 12px; line-height: 1.6;
+            word-wrap: break-word; position: relative;
+        }
+        .message.user .message-content {
+            background: var(--user-bubble); color: var(--user-text); border-bottom-right-radius: 4px;
+        }
+        .message.assistant .message-content {
+            background: var(--ai-bubble); color: var(--ai-text); border-bottom-left-radius: 4px;
+        }
+        .message-content pre {
+            background: rgba(0,0,0,0.1); padding: 16px; border-radius: 8px;
+            overflow-x: auto; position: relative; margin: 8px 0;
+        }
+        .copy-code-btn {
+            position: absolute; top: 8px; right: 8px; background: rgba(255,255,255,0.2);
+            border: none; color: white; padding: 4px 8px; border-radius: 4px;
+            cursor: pointer; font-size: 12px; opacity: 0; transition: opacity 0.2s;
+        }
+        .message-content pre:hover .copy-code-btn { opacity: 1; }
+        .message-time {
+            font-size: 11px; color: var(--text-secondary); margin-top: 4px;
+            text-align: right; opacity: 0; transition: opacity 0.2s;
+        }
+        .message:hover .message-time { opacity: 1; }
+        .input-container {
+            padding: 16px 24px; border-top: 1px solid var(--border-color);
+            max-width: 800px; width: 100%; margin: 0 auto;
+        }
+        .input-wrapper {
+            display: flex; gap: 8px; align-items: flex-end; background: var(--bg-secondary);
+            border-radius: 12px; padding: 8px; border: 1px solid var(--border-color);
+            transition: var(--transition);
+        }
+        .input-wrapper:focus-within {
+            border-color: var(--accent-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+        }
+        #messageInput {
+            flex: 1; border: none; background: transparent; padding: 8px;
+            font-size: 14px; resize: none; outline: none; color: var(--text-primary);
+            max-height: 200px; min-height: 24px; font-family: inherit;
+        }
+        #sendButton, #stopButton {
+            border: none; border-radius: 8px; padding: 8px 16px; cursor: pointer;
+            transition: var(--transition); display: flex; align-items: center; gap: 4px; color: white;
+        }
+        #sendButton { background: var(--accent-color); }
+        #sendButton:hover { background: var(--accent-hover); }
+        #sendButton:disabled { opacity: 0.5; cursor: not-allowed; }
+        #stopButton { background: #ef4444; display: none; }
+        .typing-indicator { display: flex; gap: 4px; padding: 8px 0; }
+        .typing-dot {
+            width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary);
+            animation: typing 1.4s infinite;
+        }
+        .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+        .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes typing { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-10px); } }
+        .modal {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5); display: none; justify-content: center;
+            align-items: center; z-index: 100;
+        }
+        .modal.active { display: flex; }
+        .modal-content {
+            background: var(--bg-primary); border-radius: 12px; padding: 24px;
+            max-width: 500px; width: 90%; max-height: 80vh; overflow-y: auto;
+        }
+        .modal-header {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 24px;
+        }
+        .close-btn { background: none; border: none; font-size: 24px; cursor: pointer; color: var(--text-primary); }
+        .form-group { margin-bottom: 20px; }
+        .form-group label { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 500; }
+        .form-group input, .form-group select, .form-group textarea {
+            width: 100%; padding: 10px; border: 1px solid var(--border-color);
+            border-radius: 8px; font-size: 14px; background: var(--bg-secondary);
+            color: var(--text-primary); transition: var(--transition);
+        }
+        .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
+            outline: none; border-color: var(--accent-color);
+        }
+        .save-btn {
+            width: 100%; padding: 12px; background: var(--accent-color); color: white;
+            border: none; border-radius: 8px; cursor: pointer; font-size: 14px;
+            transition: var(--transition);
+        }
+        .save-btn:hover { background: var(--accent-hover); }
+        .empty-state { text-align: center; color: var(--text-secondary); margin-top: 100px; }
+        .empty-state-icon { font-size: 48px; margin-bottom: 16px; }
+        .notification {
+            position: fixed; top: 20px; right: 20px; color: white; padding: 12px 20px;
+            border-radius: 8px; z-index: 1000; animation: slideInRight 0.3s ease;
+        }
+        @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        @keyframes slideOutRight { from { transform: translateX(0); opacity: 1; } to { transform: translateX(100%); opacity: 0; } }
+        .provider-manager { max-width: 700px; max-height: 80vh; }
+        .provider-tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 2px solid var(--border-color); }
+        .tab-btn {
+            padding: 8px 16px; background: none; border: none; border-bottom: 2px solid transparent;
+            margin-bottom: -2px; cursor: pointer; color: var(--text-secondary); transition: all 0.3s;
+        }
+        .tab-btn.active { color: var(--accent-color); border-bottom-color: var(--accent-color); }
+        .provider-card {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 16px; border: 1px solid var(--border-color); border-radius: 12px;
+            margin-bottom: 12px; transition: all 0.3s;
+        }
+        .provider-card.active { border-color: var(--accent-color); background: rgba(79, 70, 229, 0.05); }
+        .provider-info { display: flex; align-items: center; gap: 12px; }
+        .provider-icon { font-size: 32px; }
+        .provider-details h4 { margin: 0 0 4px 0; }
+        .provider-details p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+        .badge { padding: 2px 8px; border-radius: 12px; font-size: 11px; margin-left: 8px; }
+        .custom-badge { background: #fbbf24; color: #000; }
+        .active-badge { background: var(--accent-color); color: white; padding: 4px 12px; border-radius: 6px; font-size: 13px; }
+        .provider-actions { display: flex; gap: 8px; }
+        .marketplace-card {
+            text-align: center; padding: 20px; border: 1px solid var(--border-color);
+            border-radius: 12px; transition: all 0.3s; margin-bottom: 12px;
+        }
+        .marketplace-card:hover { border-color: var(--accent-color); transform: translateY(-2px); }
+        .marketplace-icon { font-size: 48px; margin-bottom: 12px; }
+        .marketplace-tags { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin: 12px 0; }
+        .tag { background: var(--bg-secondary); padding: 2px 8px; border-radius: 12px; font-size: 12px; }
+        .install-btn, .activate-btn, .edit-btn, .delete-btn, .test-btn {
+            padding: 6px 12px; border: none; border-radius: 6px; cursor: pointer;
+            font-size: 13px; transition: all 0.3s;
+        }
+        .install-btn { background: var(--accent-color); color: white; width: 100%; margin-top: 12px; }
+        .install-btn:disabled { background: var(--text-secondary); cursor: not-allowed; }
+        .activate-btn { background: #10b981; color: white; }
+        .edit-btn { background: var(--bg-secondary); }
+        .delete-btn { background: #ef4444; color: white; }
+        .custom-provider-form { padding: 16px 0; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        .form-actions { display: flex; gap: 12px; margin-top: 20px; }
+        .test-btn { flex: 1; background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); }
+
+        /* 角色选择器样式 */
+        .avatar-picker {
+            display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px;
+        }
+        .avatar-option {
+            width: 50px; height: 50px; border-radius: 50%; cursor: pointer;
+            border: 3px solid transparent; transition: all 0.2s; overflow: hidden;
+            display: flex; align-items: center; justify-content: center;
+            background: var(--bg-secondary);
+        }
+        .avatar-option img, .avatar-option svg {
+            width: 100%; height: 100%; object-fit: cover;
+        }
+        .avatar-option.selected { border-color: var(--accent-color); box-shadow: 0 0 8px rgba(79,70,229,0.5); }
+        .avatar-option:hover { transform: scale(1.1); }
+        .custom-avatar-upload { margin-top: 12px; }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.2); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,0.3); }
+
+        @media (max-width: 768px) {
+            .sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 50; transform: translateX(-100%); transition: transform 0.3s ease; }
+            .sidebar.mobile-open { transform: translateX(0); }
+            .messages-container { padding: 16px; }
+            .input-container { padding: 12px 16px; }
+            .form-row { grid-template-columns: 1fr; }
+            .avatar-picker { justify-content: center; }
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <!-- 侧边栏 -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <button class="new-chat-btn" onclick="createNewChat()">➕ 新建对话</button>
+            </div>
+            <div class="chat-list" id="chatList"></div>
+            <div class="sidebar-footer">
+                <button class="settings-btn" onclick="openSettings()">⚙️ 设置</button>
+                <button class="settings-btn" onclick="openProviderManager()" style="margin-top: 8px;">🔌 管理提供商</button>
+            </div>
+        </aside>
+
+        <!-- 主聊天区 -->
+        <main class="main-chat">
+            <header class="chat-header">
+                <button class="toggle-sidebar" onclick="toggleSidebar()" title="切换侧边栏">☰</button>
+                <div class="model-selector">
+                    <span style="font-size: 13px; color: var(--text-secondary);">模型:</span>
+                    <select id="quickModelSelect" onchange="quickModelChange()"></select>
+                </div>
+                <div class="header-actions">
+                    <button onclick="quickSwitchModel()" title="快速切换模型">🔄</button>
+                    <button onclick="exportData()" title="导出数据">📥</button>
+                    <button onclick="importData()" title="导入数据">📤</button>
+                    <button onclick="toggleTheme()" title="切换主题"><span id="themeIcon">🌙</span></button>
+                </div>
+            </header>
+
+            <div class="messages-container" id="messagesContainer">
+                <div class="empty-state">
+                    <div class="empty-state-icon">🤖</div>
+                    <h3>多模型AI助手</h3>
+                    <p>支持DeepSeek、OpenAI等，可自定义角色形象</p>
+                </div>
+            </div>
+
+            <div class="input-container">
+                <div class="input-wrapper">
+                    <textarea id="messageInput" rows="1" placeholder="输入消息... (Enter 发送, Shift+Enter 换行)"></textarea>
+                    <button id="sendButton" onclick="sendMessage()">发送</button>
+                    <button id="stopButton" onclick="stopGeneration()">停止</button>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- 设置弹窗 -->
+    <div class="modal" id="settingsModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>设置</h3>
+                <button class="close-btn" onclick="closeSettings()">×</button>
+            </div>
+            <form onsubmit="saveSettings(event)">
+                <div class="form-group">
+                    <label>AI 提供商</label>
+                    <select id="providerSelect" onchange="updateModelList()"></select>
+                </div>
+                <div class="form-group">
+                    <label>模型选择</label>
+                    <select id="modelSelect"></select>
+                </div>
+                <div id="apiKeySection"></div>
+
+                <!-- 新增：角色形象选择 -->
+                <div class="form-group">
+                    <label>🤖 AI 角色形象</label>
+                    <div class="avatar-picker" id="avatarPicker">
+                        <!-- 动态填充预设角色 -->
+                    </div>
+                    <div class="custom-avatar-upload">
+                        <label style="font-size:13px;">或上传自定义图片：</label>
+                        <input type="file" id="customAvatarInput" accept="image/*" onchange="handleAvatarUpload(event)" style="margin-top:6px;">
+                        <input type="hidden" id="customAvatarData" value="">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Temperature (0-2)</label>
+                    <input type="number" id="temperatureInput" min="0" max="2" step="0.1" value="0.7">
+                </div>
+                <div class="form-group">
+                    <label>Max Tokens</label>
+                    <input type="number" id="maxTokensInput" min="1" max="8192" value="2000">
+                </div>
+                <div class="form-group">
+                    <label>系统提示词</label>
+                    <textarea id="systemPromptInput" rows="3" placeholder="你是一个有帮助的助手..."></textarea>
+                </div>
+                <div class="form-group">
+                    <label><input type="checkbox" id="streamModeCheckbox" checked> 启用流式输出</label>
+                </div>
+                <div class="form-group">
+                    <label><input type="checkbox" id="contextMemoryCheckbox" checked> 启用上下文记忆</label>
+                </div>
+                <div class="form-group">
+                    <label>携带历史消息条数</label>
+                    <input type="number" id="contextLengthInput" min="0" max="50" value="10">
+                </div>
+                <button type="submit" class="save-btn">保存设置</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- 提供商管理弹窗（保持不变） -->
+    <div class="modal" id="providerManagerModal">
+        <div class="modal-content provider-manager">
+            <div class="modal-header">
+                <h3>🔌 AI 提供商管理</h3>
+                <button class="close-btn" onclick="closeProviderManager()">×</button>
+            </div>
+            <div class="provider-tabs">
+                <button class="tab-btn active" onclick="switchProviderTab('installed')">已安装</button>
+                <button class="tab-btn" onclick="switchProviderTab('marketplace')">提供商市场</button>
+                <button class="tab-btn" onclick="switchProviderTab('custom')">自定义添加</button>
+            </div>
+            <div class="provider-tab-content active" id="installedTab">
+                <div class="provider-list" id="installedProviders"></div>
+            </div>
+            <div class="provider-tab-content" id="marketplaceTab" style="display:none;">
+                <div class="provider-marketplace" id="marketplaceProviders"></div>
+            </div>
+            <div class="provider-tab-content" id="customTab" style="display:none;">
+                <form onsubmit="addCustomProvider(event)" class="custom-provider-form">
+                    <div class="form-row">
+                        <div class="form-group"><label>提供商名称 *</label><input type="text" id="customName" placeholder="例如: 我的API" required></div>
+                        <div class="form-group"><label>图标</label><input type="text" id="customIcon" placeholder="🔌" value="🔌"></div>
+                    </div>
+                    <div class="form-group"><label>API端点 URL *</label><input type="url" id="customBaseURL" placeholder="https://api.example.com/v1/chat/completions" required></div>
+                    <div class="form-row">
+                        <div class="form-group"><label>模型ID *</label><input type="text" id="customModelId" placeholder="model-name" required></div>
+                        <div class="form-group"><label>模型显示名称</label><input type="text" id="customModelName" placeholder="模型名称"></div>
+                    </div>
+                    <div class="form-group"><label>API格式</label><select id="customFormat"><option value="openai-compatible">OpenAI 兼容格式</option><option value="custom">自定义格式（高级）</option></select></div>
+                    <div class="form-group"><label>认证类型</label><select id="customAuthType" onchange="toggleCustomAuth()"><option value="bearer">Bearer Token</option><option value="api-key">API Key Header</option><option value="query">Query Parameter</option></select></div>
+                    <div class="form-group" id="customAuthHeader" style="display:none;"><label>自定义认证头名称</label><input type="text" id="customAuthHeaderName" placeholder="X-API-Key"></div>
+                    <div class="form-group"><label>获取API Key的网址</label><input type="url" id="customGetKeyUrl" placeholder="https://example.com/api-keys"></div>
+                    <div class="form-group"><label>标签（用逗号分隔）</label><input type="text" id="customTags" placeholder="国产, 中文, 快速"></div>
+                    <div class="form-actions">
+                        <button type="button" onclick="testProviderConnection()" class="test-btn">🔍 测试连接</button>
+                        <button type="submit" class="save-btn">➕ 添加提供商</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ===== 预设角色插画库（内嵌SVG） =====
+        const AVATAR_PRESETS = {
+            robot: {
+                name: '经典机器人',
+                svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="50" r="45" fill="#4f46e5"/><rect x="30" y="35" width="40" height="30" rx="5" fill="#fff"/><circle cx="42" cy="45" r="5" fill="#4f46e5"/><circle cx="58" cy="45" r="5" fill="#4f46e5"/><rect x="40" y="55" width="20" height="4" rx="2" fill="#4f46e5"/><path d="M35 20 L45 10 L55 10 L65 20" stroke="#4f46e5" stroke-width="4" fill="none"/></svg>`
+            },
+            cat: {
+                name: '可爱猫咪',
+                svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="55" r="40" fill="#f59e0b"/><polygon points="25,25 10,5 40,30" fill="#f59e0b"/><polygon points="75,25 90,5 60,30" fill="#f59e0b"/><circle cx="37" cy="45" r="6" fill="#fff"/><circle cx="63" cy="45" r="6" fill="#fff"/><circle cx="38" cy="46" r="3" fill="#1a1a1a"/><circle cx="64" cy="46" r="3" fill="#1a1a1a"/><ellipse cx="50" cy="55" rx="5" ry="3" fill="#ec4899"/><path d="M42 65 Q50 72 58 65" stroke="#1a1a1a" stroke-width="2" fill="none"/></svg>`
+            },
+            wizard: {
+                name: '智慧巫师',
+                svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="55" r="35" fill="#fbbf24"/><polygon points="50,5 30,30 70,30" fill="#1e3a8a"/><circle cx="38" cy="48" r="5" fill="#1a1a1a"/><circle cx="62" cy="48" r="5" fill="#1a1a1a"/><path d="M40 62 Q50 68 60 62" stroke="#1a1a1a" stroke-width="2.5" fill="none"/><rect x="35" y="70" width="30" height="15" rx="3" fill="#1e3a8a"/><circle cx="75" cy="20" r="8" fill="#fbbf24"/><circle cx="80" cy="18" r="3" fill="#fef3c7"/></svg>`
+            },
+            ninja: {
+                name: '暗影忍者',
+                svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="50" r="42" fill="#1f2937"/><rect x="25" y="30" width="50" height="35" rx="5" fill="#374151"/><rect x="30" y="28" width="40" height="15" fill="#6b7280"/><circle cx="40" cy="42" r="4" fill="#fff"/><circle cx="60" cy="42" r="4" fill="#fff"/><circle cx="40" cy="42" r="2" fill="#1a1a1a"/><circle cx="60" cy="42" r="2" fill="#1a1a1a"/><path d="M43 50 L57 50" stroke="#9ca3af" stroke-width="1.5"/></svg>`
+            },
+            dragon: {
+                name: '小龙人',
+                svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="55" r="38" fill="#22c55e"/><polygon points="30,20 15,35 35,35" fill="#22c55e"/><polygon points="70,20 85,35 65,35" fill="#22c55e"/><circle cx="38" cy="48" r="5" fill="#fff"/><circle cx="62" cy="48" r="5" fill="#fff"/><circle cx="39" cy="49" r="2.5" fill="#1a1a1a"/><circle cx="63" cy="49" r="2.5" fill="#1a1a1a"/><ellipse cx="50" cy="58" rx="4" ry="2.5" fill="#166534"/><path d="M43 66 Q50 73 57 66" stroke="#1a1a1a" stroke-width="2" fill="none"/></svg>`
+            },
+            ghost: {
+                name: '幽灵',
+                svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="M30 85 Q30 25 50 25 Q70 25 70 85 Q65 75 60 85 Q55 75 50 85 Q45 75 40 85 Q35 75 30 85Z" fill="#c084fc"/><circle cx="38" cy="45" r="6" fill="#fff"/><circle cx="62" cy="45" r="6" fill="#fff"/><circle cx="40" cy="46" r="3" fill="#1a1a1a"/><circle cx="60" cy="46" r="3" fill="#1a1a1a"/><ellipse cx="50" cy="58" rx="5" ry="4" fill="#4c1d95"/></svg>`
+            }
+        };
+
+        // ===== AI Provider Plugin System =====
+        class AIProvider {
+            constructor(config) {
+                this.id = config.id; this.name = config.name; this.icon = config.icon || '🤖';
+                this.baseURL = config.baseURL; this.models = config.models || [];
+                this.defaultModel = config.defaultModel || this.models[0]?.id;
+                this.authentication = config.authentication || {}; this.isCustom = config.isCustom || false;
+                this.headers = config.headers || {};
+                this.requestTransform = config.requestTransform;
+                this.responseTransform = config.responseTransform;
+                this.streamTransform = config.streamTransform;
+                this.errorParser = config.errorParser;
+                this.features = { streaming: config.features?.streaming !== false, ...config.features };
+                if (!this.requestTransform) this.setupOpenAICompatible();
+            }
+            setupOpenAICompatible() {
+                this.requestTransform = (messages, options) => ({
+                    model: options.model || this.defaultModel, messages,
+                    temperature: options.temperature || 0.7,
+                    max_tokens: options.max_tokens || 2000,
+                    stream: options.stream !== false
+                });
+                this.responseTransform = (data) => data.choices?.[0]?.message?.content || '';
+                this.streamTransform = (data) => data.choices?.[0]?.delta?.content || '';
+            }
+            getAuthHeaders(apiKey) {
+                if (!apiKey) return {};
+                switch (this.authentication.type) {
+                    case 'bearer': return { 'Authorization': `Bearer ${apiKey}` };
+                    case 'api-key': return { [this.authentication.headerName || 'X-API-Key']: apiKey };
+                    case 'custom': return this.authentication.headerName ? { [this.authentication.headerName]: apiKey } : {};
+                    default: return { 'Authorization': `Bearer ${apiKey}` };
+                }
+            }
+            buildRequest(messages, options, apiKey) {
+                const body = this.requestTransform(messages, options);
+                let url = this.baseURL;
+                if (this.authentication.type === 'query') url += `?${this.authentication.paramName || 'key'}=${apiKey}`;
+                const headers = { 'Content-Type': 'application/json', ...this.getAuthHeaders(apiKey), ...this.headers };
+                return { url, headers, body };
+            }
+            exportConfig() {
+                return { id: this.id, name: this.name, icon: this.icon, baseURL: this.baseURL, models: this.models, defaultModel: this.defaultModel, authentication: this.authentication, features: this.features };
+            }
+        }
+
+        class AIProviderPluginManager {
+            constructor() {
+                this.plugins = new Map(); this.providerRegistry = {}; this.activeProvider = null;
+                this.registerBuiltinProviders(); this.loadExternalPlugins();
+            }
+            registerProvider(config) { const provider = new AIProvider(config); this.plugins.set(provider.id, provider); this.providerRegistry[provider.id] = provider; return provider; }
+            getProvider(id) { return this.plugins.get(id); }
+            getAllProviders() { return Array.from(this.plugins.values()); }
+            setActiveProvider(id) { if (this.plugins.has(id)) { this.activeProvider = id; localStorage.setItem('active-provider', id); return true; } return false; }
+            getActiveProvider() { return this.plugins.get(this.activeProvider); }
+            registerBuiltinProviders() {
+                this.registerProvider({ id: 'deepseek', name: 'DeepSeek', icon: '🤖', baseURL: 'https://api.deepseek.com/v1/chat/completions', models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat', tags: ['通用', '对话'] }, { id: 'deepseek-coder', name: 'DeepSeek Coder', tags: ['编程'] }], defaultModel: 'deepseek-chat', authentication: { type: 'bearer', keyName: 'deepseekApiKey', getKeyUrl: 'https://platform.deepseek.com/api_keys' } });
+                this.registerProvider({ id: 'openai', name: 'OpenAI', icon: '🧠', baseURL: 'https://api.openai.com/v1/chat/completions', models: [{ id: 'gpt-4o-mini', name: 'GPT-4o Mini', tags: ['快速', '经济'] }, { id: 'gpt-4o', name: 'GPT-4o', tags: ['最新', '多模态'] }], defaultModel: 'gpt-4o-mini', authentication: { type: 'bearer', keyName: 'openaiApiKey', getKeyUrl: 'https://platform.openai.com/api-keys' } });
+            }
+            loadExternalPlugins() { try { const saved = localStorage.getItem('custom-ai-providers'); if (saved) JSON.parse(saved).forEach(c => this.registerProvider({...c, isCustom: true})); } catch(e) {} }
+            saveCustomProviders() { const custom = this.getAllProviders().filter(p => p.isCustom).map(p => p.exportConfig()); localStorage.setItem('custom-ai-providers', JSON.stringify(custom)); }
+        }
+
+        class ProviderTemplates {
+            static createProvider(name, baseURL, modelId, options = {}) {
+                return { id: options.id || name.toLowerCase().replace(/\s+/g, '-'), name, icon: options.icon || '🔌', baseURL, models: [{ id: modelId, name: options.modelName || name, tags: options.tags || ['通用'] }], defaultModel: modelId, authentication: { type: 'bearer', keyName: options.keyName || `${name.toLowerCase()}ApiKey`, getKeyUrl: options.getKeyUrl || '' }, isCustom: true };
+            }
+        }
+
+        class QuickProviderSetup {
+            static getPopularProviders() {
+                return [
+                    ProviderTemplates.createProvider('智谱AI', 'https://open.bigmodel.cn/api/paas/v4/chat/completions', 'glm-4', { icon: '🇨🇳', keyName: 'zhipuApiKey', getKeyUrl: 'https://open.bigmodel.cn/usercenter/apikeys', tags: ['国产', '中文优化'] }),
+                    ProviderTemplates.createProvider('百度文心', 'https://aip.baidubce.com/rpc/2.0/ai_custom/v1/wenxinworkshop/chat/completions', 'ernie-bot-4', { icon: '🐻', keyName: 'baiduApiKey', getKeyUrl: 'https://console.bce.baidu.com/iam/#/iam/apikey/list', tags: ['国产', '企业级'] }),
+                    ProviderTemplates.createProvider('阿里通义', 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', 'qwen-max', { icon: '☁️', keyName: 'aliyunApiKey', getKeyUrl: 'https://dashscope.console.aliyun.com/apiKey', tags: ['国产', '阿里云'] }),
+                    ProviderTemplates.createProvider('讯飞星火', 'https://spark-api-open.xf-yun.com/v1/chat/completions', 'generalv3.5', { icon: '🔥', keyName: 'xunfeiApiKey', getKeyUrl: 'https://console.xfyun.cn/services/bm3', tags: ['国产', '语音'] }),
+                    ProviderTemplates.createProvider('Moonshot', 'https://api.moonshot.cn/v1/chat/completions', 'moonshot-v1-8k', { icon: '🌙', keyName: 'moonshotApiKey', getKeyUrl: 'https://platform.moonshot.cn/console/api-keys', tags: ['长文本', '国产'] }),
+                    ProviderTemplates.createProvider('零一万物', 'https://api.lingyiwanwu.com/v1/chat/completions', 'yi-34b-chat', { icon: '🔮', keyName: 'yiApiKey', getKeyUrl: 'https://platform.lingyiwanwu.com/apikeys', tags: ['开源', '国产'] })
+                ];
+            }
+        }
+
+        // ===== Chat Application =====
+        class ChatApp {
+            constructor() {
+                this.pluginManager = new AIProviderPluginManager();
+                this.chats = []; this.currentChatId = null; this.isGenerating = false; this.abortController = null;
+                this.settings = this.loadSettings();
+                this.apiKeys = this.loadApiKeys();
+                this.init();
+            }
+            init() {
+                this.loadChats();
+                if (!this.currentChatId || !this.chats.find(c => c.id === this.currentChatId)) {
+                    this.currentChatId = this.chats.length > 0 ? this.chats[0].id : null;
+                }
+                const savedProvider = localStorage.getItem('active-provider');
+                if (savedProvider && this.pluginManager.plugins.has(savedProvider)) {
+                    this.pluginManager.setActiveProvider(savedProvider);
+                } else {
+                    const first = this.pluginManager.getAllProviders()[0];
+                    if (first) this.pluginManager.setActiveProvider(first.id);
+                }
+                this.renderChatList(); this.renderMessages(); this.setupEventListeners(); this.applyTheme();
+                this.updateQuickModelSelect();
+                if (!this.getApiKeyForCurrentProvider()) setTimeout(() => this.openSettings(), 500);
+            }
+            loadSettings() {
+                const def = { temperature: 0.7, maxTokens: 2000, systemPrompt: '你是一个有帮助的AI助手。', streamMode: true, contextMemory: true, contextLength: 10, theme: 'light', avatar: 'robot', customAvatarData: '' };
+                try { const s = localStorage.getItem('ai-chat-settings'); return s ? {...def, ...JSON.parse(s)} : def; } catch { return def; }
+            }
+            saveSettings() { localStorage.setItem('ai-chat-settings', JSON.stringify(this.settings)); }
+            loadApiKeys() { try { return JSON.parse(localStorage.getItem('ai-api-keys') || '{}'); } catch { return {}; } }
+            saveApiKeys() { localStorage.setItem('ai-api-keys', JSON.stringify(this.apiKeys)); }
+            getApiKey(keyName) { return this.apiKeys[keyName] || ''; }
+            setApiKey(keyName, key) { this.apiKeys[keyName] = key; this.saveApiKeys(); }
+            getApiKeyForCurrentProvider() { const p = this.pluginManager.getActiveProvider(); return p ? this.getApiKey(p.authentication.keyName) : ''; }
+            loadChats() { try { this.chats = JSON.parse(localStorage.getItem('ai-chat-chats') || '[]'); this.currentChatId = localStorage.getItem('ai-chat-current'); } catch { this.chats = []; } }
+            saveChats() { localStorage.setItem('ai-chat-chats', JSON.stringify(this.chats)); localStorage.setItem('ai-chat-current', this.currentChatId); }
+            createNewChat() { const chat = { id: Date.now().toString(), title: '新对话', messages: [], createdAt: new Date().toISOString() }; this.chats.unshift(chat); this.currentChatId = chat.id; this.saveChats(); this.renderChatList(); this.renderMessages(); }
+            deleteChat(chatId) { if (confirm('删除对话？')) { this.chats = this.chats.filter(c => c.id !== chatId); if (this.currentChatId === chatId) this.currentChatId = this.chats[0]?.id || null; this.saveChats(); this.renderChatList(); this.renderMessages(); } }
+            renameChat(chatId) { const chat = this.chats.find(c => c.id === chatId); if (chat) { const n = prompt('新名称', chat.title); if (n) { chat.title = n; this.saveChats(); this.renderChatList(); } } }
+            switchChat(chatId) { this.currentChatId = chatId; this.saveChats(); this.renderChatList(); this.renderMessages(); }
+            getCurrentChat() { return this.chats.find(c => c.id === this.currentChatId); }
+            async sendMessage() {
+                const input = document.getElementById('messageInput'); const content = input.value.trim();
+                if (!content || this.isGenerating) return;
+                if (!this.getApiKeyForCurrentProvider()) { this.openSettings(); this.showNotification('请先配置API Key', 'error'); return; }
+                if (!this.getCurrentChat()) this.createNewChat();
+                const chat = this.getCurrentChat();
+                chat.messages.push({ role: 'user', content, timestamp: new Date().toISOString() });
+                if (chat.messages.filter(m => m.role === 'user').length === 1) chat.title = content.substring(0, 30);
+                input.value = ''; this.saveChats(); this.renderMessages(); this.renderChatList();
+                await this.callAPI(chat);
+            }
+            async callAPI(chat) {
+                this.isGenerating = true; this.updateSendButton();
+                const assistantMessage = { role: 'assistant', content: '', timestamp: new Date().toISOString() };
+                chat.messages.push(assistantMessage); this.renderMessages();
+                try {
+                    this.abortController = new AbortController();
+                    const provider = this.pluginManager.getActiveProvider();
+                    const apiKey = this.getApiKey(provider.authentication.keyName);
+                    const messages = this.buildMessageHistory(chat);
+                    const { url, headers, body } = provider.buildRequest(messages, { temperature: this.settings.temperature, max_tokens: this.settings.maxTokens, stream: this.settings.streamMode, model: provider.defaultModel }, apiKey);
+                    const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: this.abortController.signal });
+                    if (!response.ok) { const err = await response.json().catch(() => ({})); throw new Error(err.error?.message || `请求失败 (${response.status})`); }
+                    if (body.stream) {
+                        const reader = response.body.getReader(); const decoder = new TextDecoder(); let full = '';
+                        while (true) {
+                            const { done, value } = await reader.read(); if (done) break;
+                            const chunk = decoder.decode(value); const lines = chunk.split('\n').filter(l => l.trim());
+                            for (const line of lines) {
+                                if (line.includes('[DONE]')) continue;
+                                let data; try { data = JSON.parse(line.startsWith('data: ') ? line.slice(6) : line); } catch(e) { continue; }
+                                const delta = provider.streamTransform(data); if (delta) { full += delta; assistantMessage.content = full; this.renderMessages(true); }
+                            }
+                        }
+                    } else {
+                        const data = await response.json(); assistantMessage.content = provider.responseTransform(data); this.renderMessages();
+                    }
+                } catch (e) {
+                    if (e.name !== 'AbortError') assistantMessage.content = `错误: ${e.message}`; else assistantMessage.content += '\n[已停止]';
+                } finally { this.isGenerating = false; this.abortController = null; this.updateSendButton(); this.saveChats(); }
+            }
+            buildMessageHistory(chat) {
+                const messages = [];
+                if (this.settings.systemPrompt) messages.push({ role: 'system', content: this.settings.systemPrompt });
+                let hist = chat.messages.slice(0, -1);
+                if (this.settings.contextMemory && this.settings.contextLength > 0) hist = hist.slice(-this.settings.contextLength * 2);
+                else if (hist.length > 1) hist = [hist[hist.length - 1]];
+                messages.push(...hist.map(m => ({ role: m.role, content: m.content })));
+                return messages;
+            }
+            renderChatList() {
+                document.getElementById('chatList').innerHTML = this.chats.map(chat => `
+                    <div class="chat-item ${chat.id === this.currentChatId ? 'active' : ''}" onclick="app.switchChat('${chat.id}')">
+                        <span class="chat-item-title">${this.escapeHtml(chat.title)}</span>
+                        <div class="chat-item-actions">
+                            <button class="action-btn" onclick="event.stopPropagation(); app.renameChat('${chat.id}')">✏️</button>
+                            <button class="action-btn" onclick="event.stopPropagation(); app.deleteChat('${chat.id}')">🗑️</button>
+                        </div>
+                    </div>`).join('');
+            }
+            renderMessages(streaming = false) {
+                const container = document.getElementById('messagesContainer'); const chat = this.getCurrentChat();
+                if (!chat || chat.messages.length === 0) { container.innerHTML = `<div class="empty-state"><div class="empty-state-icon">🤖</div><h3>多模型AI助手</h3><p>开始对话吧</p></div>`; return; }
+                container.innerHTML = chat.messages.map((msg, i) => {
+                    const isUser = msg.role === 'user'; const time = new Date(msg.timestamp).toLocaleString('zh-CN');
+                    const isLastAssistant = !isUser && i === chat.messages.length - 1 && this.isGenerating;
+                    const avatarHtml = isUser ? `<span style="font-size:20px;">👤</span>` : this.getAIAvatarHTML();
+                    return `<div class="message ${msg.role}"><div class="message-avatar">${avatarHtml}</div><div><div class="message-content">${this.renderContent(msg.content)}${isLastAssistant ? '<span class="typing-indicator"><span class="typing-dot"></span></span>' : ''}</div><div class="message-time">${time}</div></div></div>`;
+                }).join('');
+                if (!streaming) container.scrollTop = container.scrollHeight;
+                else { const near = container.scrollHeight - container.scrollTop - container.clientHeight < 100; if (near) container.scrollTop = container.scrollHeight; }
+            }
+            getAIAvatarHTML() {
+                const avatar = this.settings.avatar || 'robot';
+                const customData = this.settings.customAvatarData;
+                if (avatar === 'custom' && customData) {
+                    return `<img src="${customData}" alt="AI">`;
+                }
+                const preset = AVATAR_PRESETS[avatar];
+                if (preset) {
+                    return preset.svg;
+                }
+                return AVATAR_PRESETS.robot.svg; // 默认机器人
+            }
+            renderContent(text) {
+                return text.replace(/```(\w+)?\n([\s\S]*?)```/g, (_, lang, code) => `<pre><code>${this.escapeHtml(code.trim())}</code><button class="copy-code-btn" onclick="app.copyCode(this)">复制</button></pre>`).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+            }
+            escapeHtml(text) { const d = document.createElement('div'); d.textContent = text; return d.innerHTML; }
+            copyCode(btn) { const code = btn.parentElement.querySelector('code').textContent; navigator.clipboard.writeText(code).then(() => { btn.textContent = '已复制!'; setTimeout(() => btn.textContent = '复制', 2000); }); }
+            updateSendButton() { document.getElementById('sendButton').style.display = this.isGenerating ? 'none' : 'flex'; document.getElementById('stopButton').style.display = this.isGenerating ? 'flex' : 'none'; }
+            stopGeneration() { if (this.abortController) this.abortController.abort(); }
+            openSettings() {
+                document.getElementById('providerSelect').innerHTML = this.pluginManager.getAllProviders().map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+                document.getElementById('providerSelect').value = this.pluginManager.activeProvider;
+                this.updateModelListInSettings();
+                document.getElementById('temperatureInput').value = this.settings.temperature;
+                document.getElementById('maxTokensInput').value = this.settings.maxTokens;
+                document.getElementById('systemPromptInput').value = this.settings.systemPrompt;
+                document.getElementById('streamModeCheckbox').checked = this.settings.streamMode;
+                document.getElementById('contextMemoryCheckbox').checked = this.settings.contextMemory;
+                document.getElementById('contextLengthInput').value = this.settings.contextLength;
+                this.updateApiKeySection();
+                this.renderAvatarPicker();
+                document.getElementById('settingsModal').classList.add('active');
+            }
+            renderAvatarPicker() {
+                const container = document.getElementById('avatarPicker');
+                if (!container) return;
+                const currentAvatar = this.settings.avatar || 'robot';
+                const customData = this.settings.customAvatarData;
+                let html = '';
+                for (const [key, preset] of Object.entries(AVATAR_PRESETS)) {
+                    const selected = (currentAvatar === key && !customData) ? ' selected' : '';
+                    html += `<div class="avatar-option${selected}" data-avatar="${key}" onclick="selectAvatar('${key}')">${preset.svg}</div>`;
+                }
+                // 自定义图片选项
+                if (customData) {
+                    html += `<div class="avatar-option selected" data-avatar="custom" onclick="selectAvatar('custom')"><img src="${customData}" alt="自定义"></div>`;
+                } else {
+                    html += `<div class="avatar-option" data-avatar="custom" onclick="document.getElementById('customAvatarInput').click()"><span style="font-size:24px;">➕</span></div>`;
+                }
+                container.innerHTML = html;
+                document.getElementById('customAvatarData').value = customData || '';
+            }
+            updateModelListInSettings() {
+                const provider = this.pluginManager.getProvider(document.getElementById('providerSelect').value);
+                if (provider) document.getElementById('modelSelect').innerHTML = provider.models.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+            }
+            updateApiKeySection() {
+                const p = this.pluginManager.getProvider(document.getElementById('providerSelect').value);
+                if (!p) return;
+                document.getElementById('apiKeySection').innerHTML = `<div class="form-group"><label>${p.name} API Key</label><input type="password" id="currentApiKey" value="${this.getApiKey(p.authentication.keyName)}" placeholder="输入API Key"><small style="color:var(--text-secondary)">${p.authentication.getKeyUrl ? `<a href="${p.authentication.getKeyUrl}" target="_blank">获取Key</a>` : ''}</small></div>`;
+            }
+            closeSettings() { document.getElementById('settingsModal').classList.remove('active'); }
+            saveSettings(e) {
+                e.preventDefault();
+                const providerId = document.getElementById('providerSelect').value;
+                const modelId = document.getElementById('modelSelect').value;
+                const key = document.getElementById('currentApiKey').value;
+                this.pluginManager.setActiveProvider(providerId);
+                const p = this.pluginManager.getActiveProvider();
+                if (p && key) this.setApiKey(p.authentication.keyName, key);
+                this.settings.temperature = parseFloat(document.getElementById('temperatureInput').value);
+                this.settings.maxTokens = parseInt(document.getElementById('maxTokensInput').value);
+                this.settings.systemPrompt = document.getElementById('systemPromptInput').value;
+                this.settings.streamMode = document.getElementById('streamModeCheckbox').checked;
+                this.settings.contextMemory = document.getElementById('contextMemoryCheckbox').checked;
+                this.settings.contextLength = parseInt(document.getElementById('contextLengthInput').value);
+                // 角色形象数据已在 selectAvatar 和 handleAvatarUpload 中更新到 settings
+                this.saveSettings(); this.updateQuickModelSelect(); this.closeSettings(); this.showNotification('设置已保存', 'success');
+                this.renderMessages(); // 刷新头像显示
+            }
+            updateQuickModelSelect() {
+                const sel = document.getElementById('quickModelSelect'); const p = this.pluginManager.getActiveProvider();
+                if (p && sel) sel.innerHTML = p.models.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+            }
+            quickModelChange() { const modelId = document.getElementById('quickModelSelect').value; const p = this.pluginManager.getActiveProvider(); if (p) p.defaultModel = modelId; this.showNotification('已切换模型', 'success'); }
+            quickSwitchModel() {
+                const p = this.pluginManager.getActiveProvider(); if (!p) return;
+                const models = p.models.map((m, i) => `${i+1}. ${m.name}`).join('\n');
+                const choice = prompt(`选择模型：\n${models}`, '1');
+                if (choice && !isNaN(choice)) { const idx = parseInt(choice)-1; if (p.models[idx]) { p.defaultModel = p.models[idx].id; this.updateQuickModelSelect(); } }
+            }
+            toggleTheme() { this.settings.theme = this.settings.theme === 'light' ? 'dark' : 'light'; this.applyTheme(); this.saveSettings(); }
+            applyTheme() { document.documentElement.setAttribute('data-theme', this.settings.theme); document.getElementById('themeIcon').textContent = this.settings.theme === 'light' ? '🌙' : '☀️'; }
+            toggleSidebar() { const sidebar = document.getElementById('sidebar'); if (window.innerWidth <= 768) sidebar.classList.toggle('mobile-open'); else sidebar.classList.toggle('collapsed'); }
+            exportData() {
+                const data = { chats: this.chats, settings: this.settings, apiKeys: this.apiKeys, activeProvider: this.pluginManager.activeProvider };
+                const blob = new Blob([JSON.stringify(data)], {type:'application/json'});
+                const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `ai-backup-${new Date().toISOString().slice(0,10)}.json`; a.click();
+            }
+            importData() {
+                const input = document.createElement('input'); input.type='file'; input.accept='.json'; input.onchange = e => {
+                    const reader = new FileReader(); reader.onload = ev => {
+                        try {
+                            const data = JSON.parse(ev.target.result);
+                            if (confirm('导入将覆盖当前数据，继续？')) {
+                                this.chats = data.chats || []; this.settings = data.settings || this.settings; this.apiKeys = data.apiKeys || {};
+                                this.saveChats(); this.saveSettings(); this.saveApiKeys();
+                                if (data.activeProvider) this.pluginManager.setActiveProvider(data.activeProvider);
+                                this.renderChatList(); this.renderMessages(); this.updateQuickModelSelect();
+                            }
+                        } catch(ex) { alert('无效文件'); }
+                    }; reader.readAsText(e.target.files[0]);
+                }; input.click();
+            }
+            showNotification(msg, type='info') {
+                const div = document.createElement('div'); div.className = 'notification'; div.textContent = msg;
+                div.style.background = type === 'success' ? '#10b981' : '#ef4444'; document.body.appendChild(div);
+                setTimeout(() => { div.style.animation = 'slideOutRight 0.3s ease'; setTimeout(() => div.remove(), 300); }, 3000);
+            }
+            setupEventListeners() {
+                const input = document.getElementById('messageInput');
+                input.addEventListener('keydown', e => { if (e.key==='Enter' && !e.shiftKey) { e.preventDefault(); this.sendMessage(); } });
+                input.addEventListener('input', () => { input.style.height='auto'; input.style.height=Math.min(input.scrollHeight,200)+'px'; });
+                document.addEventListener('keydown', e => { if ((e.ctrlKey||e.metaKey) && e.key==='k') { e.preventDefault(); this.createNewChat(); } if (e.key==='Escape') { this.closeSettings(); closeProviderManager(); } });
+                document.getElementById('settingsModal').addEventListener('click', e => { if (e.target===e.currentTarget) this.closeSettings(); });
+                document.getElementById('providerManagerModal').addEventListener('click', e => { if (e.target===e.currentTarget) closeProviderManager(); });
+                document.getElementById('providerSelect').addEventListener('change', () => { this.updateModelListInSettings(); this.updateApiKeySection(); });
+            }
+        }
+
+        // ===== 角色选择逻辑 =====
+        function selectAvatar(key) {
+            app.settings.avatar = key;
+            app.settings.customAvatarData = '';
+            document.getElementById('customAvatarData').value = '';
+            // 更新选择器样式
+            document.querySelectorAll('#avatarPicker .avatar-option').forEach(el => el.classList.remove('selected'));
+            const target = document.querySelector(`#avatarPicker .avatar-option[data-avatar="${key}"]`);
+            if (target) target.classList.add('selected');
+            // 如果选择自定义，触发文件上传
+            if (key === 'custom') {
+                document.getElementById('customAvatarInput').click();
+            }
+        }
+
+        function handleAvatarUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const dataUrl = e.target.result;
+                app.settings.avatar = 'custom';
+                app.settings.customAvatarData = dataUrl;
+                document.getElementById('customAvatarData').value = dataUrl;
+                // 更新预览
+                app.renderAvatarPicker();
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // ===== Provider Manager UI Logic =====
+        function openProviderManager() { if (!window.providerManagerUI) window.providerManagerUI = new ProviderManagerUI(); window.providerManagerUI.open(); }
+        function closeProviderManager() { document.getElementById('providerManagerModal').classList.remove('active'); }
+        function switchProviderTab(tab) {
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.provider-tab-content').forEach(c => c.style.display='none');
+            event.target.classList.add('active'); document.getElementById(tab+'Tab').style.display='block';
+            if (tab === 'marketplace') window.providerManagerUI.renderMarketplace();
+            if (tab === 'installed') window.providerManagerUI.renderInstalled();
+        }
+        class ProviderManagerUI {
+            constructor() { this.manager = app.pluginManager; }
+            open() { document.getElementById('providerManagerModal').classList.add('active'); this.renderInstalled(); }
+            renderInstalled() {
+                const container = document.getElementById('installedProviders');
+                container.innerHTML = this.manager.getAllProviders().map(p => `
+                    <div class="provider-card ${p.id === this.manager.activeProvider ? 'active' : ''}">
+                        <div class="provider-info"><span class="provider-icon">${p.icon}</span><div class="provider-details"><h4>${p.name}</h4><p>${p.models.length} 个模型</p>${p.isCustom ? '<span class="badge custom-badge">自定义</span>' : ''}</div></div>
+                        <div class="provider-actions">${p.id !== this.manager.activeProvider ? `<button onclick="activateProvider('${p.id}')" class="activate-btn">启用</button>` : '<span class="active-badge">使用中</span>'}<button onclick="editProvider('${p.id}')" class="edit-btn">✏️</button>${p.isCustom ? `<button onclick="deleteProvider('${p.id}')" class="delete-btn">🗑️</button>` : ''}</div>
+                    </div>`).join('');
+            }
+            renderMarketplace() {
+                const installedIds = new Set(this.manager.getAllProviders().map(p => p.id));
+                document.getElementById('marketplaceProviders').innerHTML = QuickProviderSetup.getPopularProviders().map(p => `
+                    <div class="marketplace-card"><div class="marketplace-icon">${p.icon}</div><h4>${p.name}</h4><p>${p.models[0].name}</p><div class="marketplace-tags">${p.models[0].tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div>
+                    <button onclick="installMarketProvider('${p.id}')" class="install-btn" ${installedIds.has(p.id)?'disabled':''}>${installedIds.has(p.id)?'已安装':'一键安装'}</button></div>`).join('');
+            }
+        }
+        function activateProvider(id) { if (app.pluginManager.setActiveProvider(id)) { app.updateQuickModelSelect(); window.providerManagerUI.renderInstalled(); app.showNotification(`已切换到 ${app.pluginManager.getActiveProvider().name}`, 'success'); } }
+        function deleteProvider(id) { if (confirm('确定删除？')) { app.pluginManager.plugins.delete(id); delete app.pluginManager.providerRegistry[id]; app.pluginManager.saveCustomProviders(); if (app.pluginManager.activeProvider === id) { const first = app.pluginManager.getAllProviders()[0]; if (first) app.pluginManager.setActiveProvider(first.id); } window.providerManagerUI.renderInstalled(); app.updateQuickModelSelect(); } }
+        function installMarketProvider(id) {
+            const config = QuickProviderSetup.getPopularProviders().find(p => p.id === id);
+            if (config) { app.pluginManager.registerProvider({...config, isCustom: true}); app.pluginManager.saveCustomProviders(); window.providerManagerUI.renderMarketplace(); window.providerManagerUI.renderInstalled(); app.showNotification(`${config.name} 已安装，请配置API Key`, 'success'); }
+        }
+        function addCustomProvider(e) {
+            e.preventDefault();
+            const config = {
+                id: 'custom-' + Date.now(), name: document.getElementById('customName').value, icon: document.getElementById('customIcon').value,
+                baseURL: document.getElementById('customBaseURL').value, models: [{ id: document.getElementById('customModelId').value, name: document.getElementById('customModelName').value || document.getElementById('customModelId').value, tags: document.getElementById('customTags').value.split(',').map(t=>t.trim()).filter(Boolean) }],
+                defaultModel: document.getElementById('customModelId').value, authentication: { type: document.getElementById('customAuthType').value, keyName: 'customApiKey_' + Date.now(), getKeyUrl: document.getElementById('customGetKeyUrl').value },
+                isCustom: true
+            };
+            if (config.authentication.type === 'api-key') config.authentication.headerName = document.getElementById('customAuthHeaderName').value || 'X-API-Key';
+            app.pluginManager.registerProvider(config); app.pluginManager.saveCustomProviders();
+            window.providerManagerUI.renderInstalled(); app.showNotification('提供商添加成功', 'success');
+            switchProviderTab('installed');
+        }
+        function toggleCustomAuth() { document.getElementById('customAuthHeader').style.display = document.getElementById('customAuthType').value === 'api-key' ? 'block' : 'none'; }
+        async function testProviderConnection() {
+            const url = document.getElementById('customBaseURL').value; const model = document.getElementById('customModelId').value;
+            const apiKey = prompt('输入临时API Key用于测试：'); if (!apiKey) return;
+            const btn = event.target; btn.disabled = true; btn.textContent = '测试中...';
+            try {
+                const res = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`}, body: JSON.stringify({model, messages:[{role:'user',content:'Hi'}], max_tokens:5}) });
+                if (res.ok) alert('✅ 连接成功！'); else { const e = await res.json().catch(()=>({})); alert(`❌ 失败: ${e.error?.message || res.status}`); }
+            } catch(e) { alert(`❌ 错误: ${e.message}`); } finally { btn.disabled = false; btn.textContent = '🔍 测试连接'; }
+        }
+
+        // ===== Global Shortcuts =====
+        const app = new ChatApp();
+        function createNewChat() { app.createNewChat(); }
+        function sendMessage() { app.sendMessage(); }
+        function stopGeneration() { app.stopGeneration(); }
+        function openSettings() { app.openSettings(); }
+        function closeSettings() { app.closeSettings(); }
+        function toggleSidebar() { app.toggleSidebar(); }
+        function toggleTheme() { app.toggleTheme(); }
+        function exportData() { app.exportData(); }
+        function importData() { app.importData(); }
+        function quickModelChange() { app.quickModelChange(); }
+        function quickSwitchModel() { app.quickSwitchModel(); }
+        function updateModelList() { app.updateModelListInSettings(); app.updateApiKeySection(); }
+        function saveSettings(e) { app.saveSettings(e); }
+    </script>
+</body>
+</html>
